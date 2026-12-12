@@ -760,6 +760,15 @@ PR merge ref의 SARIF 결과 수와 merge 뒤 protected branch full scan으로 �
 
 ### 10.1 Actions cache
 
+Fuzz smoke의 여섯 대상은 같은 러너 이미지에서 Cargo 의존성 캐시를 공유한다.
+각 대상은 자체 빌드와 smoke 검사를 수행하며, `parse_hwp`만 성공 후 저장한다.
+정리 작업은 fuzz 키 끝의 8자리 해시 두 개를 한 세대로 판별하며 기존 대상별 키와
+공유 키를 분리한다. 기본 보존 수는 그룹별 최신 2세대다.
+
+캐시 저장 단계가 성공해도 예산 한도로 업로드가 거부될 수 있다. 로그에서
+`Failed to save`와 `Cache reservation failed`를 확인하고, 실제 저장 여부는
+캐시 목록의 브랜치·키·크기와 대조한다.
+
 - PR은 restore-only, 신뢰 branch push는 필요할 때 save하는 원칙을 우선 검토한다.
 - cache key에는 OS·도구 버전·lockfile·영향 feature가 충분히 반영되는지 확인한다.
 - cache 삭제는 복구가 어려운 mutation이다. 목록과 크기를 먼저 조회하고 자동 sweep은 dry-run을 우선한다.
