@@ -2357,6 +2357,20 @@ mod tests {
         let _ = parse_document(&corrupt); // 결과값 무관 — 패닉만 안 하면 통과
     }
 
+    /// Fuzz smoke parse_hwp가 찾은 timeout 입력. 표 셀의 row_span/col_span이
+    /// 65025×65024인데 선언 그리드는 11×3이라, 종전 rebuild_grid()는 셀 하나에서
+    /// 42.9억 번 반복해 파싱이 멈췄다. 같은 입력이 다시 timeout 나지 않아야 한다.
+    #[test]
+    fn fuzz_smoke_hostile_table_spans_finish_parsing() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/fuzz/regressions/parse_hwp/timeout-6800e09bd219f70ae61ecebb641ee9420b94bd83"
+        );
+        let data = std::fs::read(path).expect("fuzz 회귀 입력 읽기");
+        assert_eq!(data.len(), 23_983, "보존한 회귀 입력 크기");
+        let _ = parse_hwp(&data); // 결과값 무관 — 반환하지 않고 멈추지 않으면 통과
+    }
+
     /// HWP3 변환본 추정 휴리스틱은 **파일에 실리는 여백을 건드리면 안 된다**.
     ///
     /// 종전에는 `margin_bottom` 을 직접 1600 깎았다. 이 판정은 확정이 아니라 추정이라

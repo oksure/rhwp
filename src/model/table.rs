@@ -1200,16 +1200,26 @@ impl Table {
             requested
         };
         self.cell_grid = storage.filled(grid_len, None)?;
+        let grid_len_usize = self.cell_grid.len();
         for (idx, cell) in self.cells.iter().enumerate() {
             // [#4264] row/col은 파일에서 그대로 온 u16이고 span은 상한 검증이 없어
             // (row_span/col_span은 .max(1)로 최소값만 보장) row+row_span이 u16 상한을
             // 넘을 수 있다. addressed_grid_len()과 같은 saturating 패턴으로 맞춘다.
+            //
+            // span이 그리드 밖을 가리키면 채울 칸이 없으므로 그리드 경계에서 즉시
+            // 멈춘다. 종전 안쪽 `gi < len` 가드만으로는 65535×65535 span 셀 하나가
+            // 42.9억 번 반복해 파싱이 멈췄다(Fuzz smoke parse_hwp timeout).
             for r in cell.row..cell.row.saturating_add(cell.row_span) {
+                let row_base = (r as usize) * cc;
+                if row_base >= grid_len_usize {
+                    break;
+                }
                 for c in cell.col..cell.col.saturating_add(cell.col_span) {
-                    let gi = (r as usize) * cc + (c as usize);
-                    if gi < self.cell_grid.len() {
-                        self.cell_grid[gi] = Some(idx);
+                    let gi = row_base + (c as usize);
+                    if gi >= grid_len_usize {
+                        break;
                     }
+                    self.cell_grid[gi] = Some(idx);
                 }
             }
         }

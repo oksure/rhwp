@@ -1415,3 +1415,38 @@ fn insert_column_inherits_shape_when_row_has_only_merged_cells() {
         assert_inherited(cell, "insert_column");
     }
 }
+
+#[test]
+fn rebuild_grid_stops_at_grid_bounds_for_hostile_spans() {
+    // [Fuzz smoke parse_hwp timeout] HWP5 표 셀의 row_span/col_span은 파일에서
+    // 그대로 온 u16이고 상한 검증이 없다. span이 선언 그리드보다 크면 종전
+    // 채우기 루프는 셀 하나에서 65025×65024회 반복해 파싱이 멈췄다.
+    let mut table = Table::default();
+    table.row_count = 2;
+    table.col_count = 3;
+    table.cells = vec![Cell {
+        row: 0,
+        col: 0,
+        row_span: 65_025,
+        col_span: 65_024,
+        ..Default::default()
+    }];
+    table.rebuild_grid();
+
+    assert_eq!(table.cell_grid.len(), 6);
+    assert!(
+        table.cell_grid.iter().all(|slot| *slot == Some(0)),
+        "span이 그리드 전체를 덮으면 모든 칸이 채워져야 함"
+    );
+
+    // 그리드 밖에서 시작하는 셀은 안쪽을 한 번도 채우지 않고 건너뛴다.
+    table.cells.push(Cell {
+        row: 3,
+        col: 0,
+        row_span: 65_535,
+        col_span: 65_535,
+        ..Default::default()
+    });
+    table.rebuild_grid();
+    assert!(table.cell_grid.iter().all(|slot| *slot == Some(0)));
+}
