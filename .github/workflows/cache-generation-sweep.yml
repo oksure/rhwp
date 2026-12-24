@@ -245,15 +245,21 @@ jobs:
             }
 
             // 진행 중인 다른 실행이 어느 ref의 캐시를 복원할지 추정하지 않는다.
-            async function idle() {
+            // 다른 실행이 있으면 상태와 건수를, 없으면 null 을 돌려준다.
+            async function busyReason() {
               for (const status of ['queued', 'waiting', 'pending', 'requested', 'in_progress']) {
                 const { data } = await github.rest.actions.listWorkflowRunsForRepo({
                   ...context.repo, status, per_page: 100,
                 });
                 if (data.total_count !== data.workflow_runs.length ||
-                    data.workflow_runs.some(run => run.id !== context.runId)) return false;
+                    data.workflow_runs.some(run => run.id !== context.runId)) {
+                  return `${status} ${data.total_count}건 / 목록 ${data.workflow_runs.length}건`;
+                }
               }
-              return true;
+              return null;
+            }
+            async function idle() {
+              return (await busyReason()) === null;
             }
             const { orphans, stale } = plan(initial);
             if (dryRun && !(await idle())) core.warning('실행 중이거나 대기 중인 작업이 있어 실제 삭제는 보류된다');
@@ -284,8 +290,21 @@ jobs:
                   const old = expected.get(row.id);
                   return old && old.last_accessed_at === row.last_accessed_at;
                 });
-                if (!unchanged || !candidates.some(row => row.id === c.id) || !(await idle())) {
-                  core.warning('실행 또는 캐시 보호 조건이 바뀌어 삭제를 보류한다');
+                // 판정 순서와 중단 조건은 그대로 두고, 바뀐 조건을 경고에 남긴다.
+                let reason = null;
+                if (!unchanged) {
+                  reason = fresh.caches.length !== expected.size
+                    ? `캐시 수 ${expected.size}개 → ${fresh.caches.length}개`
+                    : '캐시 목록 또는 접근 시각 변동';
+                } else if (!candidates.some(row => row.id === c.id)) {
+                  const kind = orphanIds.has(c.id) ? '고아' : '구세대';
+                  const refs = orphanIds.has(c.id) && !fresh.liveRefsUsable ? ', ref 목록 확인 불가' : '';
+                  reason = `대상 재계획에서 제외 (${kind}${refs})`;
+                } else {
+                  reason = await busyReason();
+                }
+                if (reason) {
+                  core.warning(`실행 또는 캐시 보호 조건이 바뀌어 삭제를 보류한다: ${reason}`);
                   break;
                 }
               } catch (error) {

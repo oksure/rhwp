@@ -459,6 +459,38 @@ class CacheSweepWorkflowTests(unittest.TestCase):
             cache(1, "gone", "refs/heads/gone", "2026-01-01T00:00:00Z")
         ])["deleted"], [])
 
+    def test_hold_warning_names_the_changed_condition(self):
+        def hold(out):
+            held = [w for w in out["warnings"] if w.startswith("실행 또는 캐시 보호 조건이 바뀌어")]
+            self.assertEqual(len(held), 1, out["warnings"])
+            self.assertEqual(out["deleted"], [])
+            return held[0]
+
+        prefix = "Linux-ubuntu-24.04-frontend-wasm-cargo-"
+        ref = "refs/heads/devel"
+
+        def rows():
+            out = [
+                cache(1, prefix + "a" * 64, ref, "2026-01-01T00:00:00Z", 10),
+                cache(2, prefix + "b" * 64, ref, "2026-01-02T00:00:00Z", 10),
+                cache(3, "seed", ref, "2026-01-03T00:00:00Z", 78),
+            ]
+            for row in out:
+                row.update(version="v1", last_accessed_at=row["created_at"])
+            return out
+
+        env = {"MODE": "pressure", "LIMIT_BYTES": str(100 * 1024**2)}
+        self.assertIn("캐시 수 3개 → 0개", hold(self.pressure(98, changed=[])))
+        self.assertIn("queued 1건", hold(self.pressure(98, busy="queued")))
+        moved = rows()
+        moved[0]["last_accessed_at"] = "2026-03-01T00:00:00Z"
+        self.assertIn("캐시 목록 또는 접근 시각 변동",
+                      hold(self.run_sweep(caches=rows(), env=env, changed=moved)))
+        renewed = rows()
+        renewed[0]["created_at"] = "2026-01-05T00:00:00Z"
+        self.assertIn("대상 재계획에서 제외 (구세대)",
+                      hold(self.run_sweep(caches=rows(), env=env, changed=renewed)))
+
     # --- summary 계약 ---
 
     def test_summary_reports_orphan_and_generation_separately(self):
