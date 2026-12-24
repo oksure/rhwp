@@ -760,6 +760,15 @@ PR merge ref의 SARIF 결과 수와 merge 뒤 protected branch full scan으로 �
 
 ### 10.1 Actions cache
 
+Fuzz smoke의 여섯 대상은 같은 러너 이미지에서 Cargo 의존성 캐시를 공유한다.
+각 대상은 자체 빌드와 smoke 검사를 수행하며, `parse_hwp`만 성공 후 저장한다.
+정리 작업은 fuzz 키 끝의 8자리 해시 두 개를 한 세대로 판별하며 기존 대상별 키와
+공유 키를 분리한다. 기본 보존 수는 그룹별 최신 2세대다.
+
+캐시 저장 단계가 성공해도 예산 한도로 업로드가 거부될 수 있다. 로그에서
+`Failed to save`와 `Cache reservation failed`를 확인하고, 실제 저장 여부는
+캐시 목록의 브랜치·키·크기와 대조한다.
+
 - PR은 restore-only, 신뢰 branch push는 필요할 때 save하는 원칙을 우선 검토한다.
 - cache key에는 OS·도구 버전·lockfile·영향 feature가 충분히 반영되는지 확인한다.
 - cache 삭제는 복구가 어려운 mutation이다. 목록과 크기를 먼저 조회하고 자동 sweep은 dry-run을 우선한다.
@@ -773,6 +782,33 @@ gh workflow run cache-generation-sweep.yml --repo edwardkim/rhwp \
 ```
 
 두 번째 명령은 workflow 실행 mutation이므로 승인 뒤 사용한다.
+
+#### 용량에 따른 별도 정리 (#9911)
+
+`cache-generation-sweep.yml`의 기본 `generations` 실행(UTC 18:23)은 기존 고아 ref 정리와
+그룹별 세대 상한을 적용한다. 별도 `pressure` 실행(UTC 06:23)은 일반 정리를 실행하지 않는다.
+두 모드는 같은 동시 실행 그룹을 쓴다. 수동 실행은 기본적으로 삭제 없이 후보만 계산한다.
+
+| 시작 시점 사용률(100억 바이트 기준) | 용량 정리 기준 |
+|---|---|
+| 80% 미만 | 삭제하지 않음 |
+| 80% 이상 90% 미만 | 최근 24시간 사용한 캐시를 보호하며 80% 미만까지 |
+| 90% 이상 95% 미만 | 사용 시각이 오래된 순으로 80% 미만까지 |
+| 95% 이상 | 사용 시각이 오래된 순으로 75% 이하까지 |
+
+용량 정리는 main·devel의 Fuzz, 일반·프런트엔드 WASM, npm만 대상으로 한다.
+동일 ref·버전·키 그룹에 더 최근에 생성된 0바이트 초과 캐시가 있어야 한다.
+PR과 Native·Lint·Archive Rust 캐시는 용량 정리에서 제외한다. 사용 시각이 없거나
+최신본을 구별할 수 없으면 보존한다. 목표를 채우기 위해 보호 대상을 삭제하지 않는다.
+
+두 모드 모두 삭제 직전에 캐시와 보호 상태를 다시 확인한다. 다른 실행이 진행·대기 중이거나
+목록이 달라지면 중단한다. 조회 실패 시 추가 삭제를 중단하고 오류를 확인한다.
+실행 요약에서 종류별 사용량, 계획, 실제 삭제량과 다시 조회한 총량을 대조한다.
+정리 후 80% 경고와 95% 실패 기준은 유지한다. 용량 모드의 수동 예행연습은 승인 후 다음 명령을 쓴다.
+
+~~~bash
+gh workflow run cache-generation-sweep.yml -R edwardkim/rhwp --ref devel -f mode=pressure -f dry_run=true
+~~~
 
 ### 10.2 artifact와 runner
 
