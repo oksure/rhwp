@@ -85,8 +85,10 @@ jobs:
           shared-key: fuzz-smoke-shared-${{ env.RHWP_RUNNER_IMAGE }}
           save-if: ${{ matrix.target == 'parse_hwp' }}
 
+      # --locked: cargo-fuzz 0.13.2의 Cargo.lock을 쓴다. lock 없이 설치하면 최신
+      # 의존성(cargo-platform 0.3.5, rustc 1.97 요구)이 러너 rustc 1.93.1에서 실패한다 (2026-12-25 nightly).
       - name: Install cargo-fuzz
-        run: cargo install cargo-fuzz
+        run: cargo install --locked cargo-fuzz
 
       # 기본 단일 codegen unit의 실측 peak는 16.6 GiB였다 (#9154).
       # build/run이 같은 분할을 사용하며 ASan·coverage·overflow 검사는 유지한다.
