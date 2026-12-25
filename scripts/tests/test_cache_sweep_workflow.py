@@ -87,7 +87,10 @@ const github = {
     }
     if (fn === listBranches) {
       result.calls.push('branches');
-      if (fixture.branchesThrow) throw new Error('stub listBranches failure');
+      if (fixture.branchesThrow ||
+          (fixture.branchesThrowOnRecheck && result.calls.filter(c => c === 'branches').length > 1)) {
+        throw new Error('stub listBranches failure');
+      }
       return fixture.branches;
     }
     if (fn === listTags) { result.calls.push('tags'); return fixture.tags || []; }
@@ -490,6 +493,9 @@ class CacheSweepWorkflowTests(unittest.TestCase):
         renewed[0]["created_at"] = "2026-01-05T00:00:00Z"
         self.assertIn("대상 재계획에서 제외 (구세대)",
                       hold(self.run_sweep(caches=rows(), env=env, changed=renewed)))
+        orphan = [cache(1, "gone", "refs/heads/gone", "2026-01-01T00:00:00Z")]
+        self.assertIn("대상 재계획에서 제외 (고아, ref 목록 확인 불가)",
+                      hold(self.run_sweep(caches=orphan, branchesThrowOnRecheck=True)))
 
     # --- summary 계약 ---
 
